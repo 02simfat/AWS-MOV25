@@ -1,7 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Novatrix network layer (v44 as code). Stack name: novatrix-natverk.
-  VPC, one public and two private subnets, internet gateway, NACL and security groups.
+  Novatrix network layer (v44 as code, v47 adds a second public subnet and the
+  load balancer group). Stack name: novatrix-natverk.
+  VPC, two public and two private subnets, internet gateway, NACL and security groups.
 
 Parameters:
   Prefix:
@@ -36,6 +37,18 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub ${Prefix}-public
+
+  # v47: a second public subnet in the second AZ, the load balancer needs two AZs
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.0.3.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${Prefix}-public-b
 
   # Private subnets in two AZs, RDS needs a subnet group with two zones
   PrivateSubnetA:
@@ -97,7 +110,14 @@ Resources:
       SubnetId: !Ref PublicSubnet
       RouteTableId: !Ref PublicRouteTable
 
-  # ---------- NACL for the public subnet (stateless, rules in number order) ----------
+  # v47: public-b uses the same route table, so it also has the way to the internet
+  PublicSubnetBRoute:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      RouteTableId: !Ref PublicRouteTable
+
+  # ---------- NACL for the public subnets (stateless, rules in number order) ----------
   PublicNacl:
     Type: AWS::EC2::NetworkAcl
     Properties:
@@ -148,7 +168,28 @@ Resources:
       SubnetId: !Ref PublicSubnet
       NetworkAclId: !Ref PublicNacl
 
+  # v47: public-b gets the same NACL rules as the first public subnet
+  PublicSubnetBNacl:
+    Type: AWS::EC2::SubnetNetworkAclAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      NetworkAclId: !Ref PublicNacl
+
   # ---------- Security groups (stateful) ----------
+  # v47: the load balancer takes the web traffic from the internet
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub ${Prefix}-alb-sg
+      GroupDescription: HTTP and HTTPS from everyone to the load balancer
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+
+  # v47: the web servers take HTTP only from the load balancer, SSH from my IP.
+  # The description is kept from v46 on purpose: a new description replaces the
+  # group, and a group with its own GroupName cannot be replaced.
   WebSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -156,8 +197,7 @@ Resources:
       GroupDescription: HTTP and HTTPS from everyone, SSH from my IP
       VpcId: !Ref Vpc
       SecurityGroupIngress:
-        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
-        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, SourceSecurityGroupId: !Ref AlbSecurityGroup}
         - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref MyIp}
 
   # Group as source: only servers in the web group get in, whatever their IP is
@@ -187,6 +227,12 @@ Outputs:
   PublicSubnetId:
     Value: !Ref PublicSubnet
     Export: {Name: !Sub "${Prefix}-public-subnet-id"}
+  PublicSubnetBId:
+    Value: !Ref PublicSubnetB
+    Export: {Name: !Sub "${Prefix}-public-b-subnet-id"}
+  AlbSecurityGroupId:
+    Value: !Ref AlbSecurityGroup
+    Export: {Name: !Sub "${Prefix}-alb-sg-id"}
   PrivateSubnetAId:
     Value: !Ref PrivateSubnetA
     Export: {Name: !Sub "${Prefix}-private-a-id"}
