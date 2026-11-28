@@ -1,9 +1,9 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Novatrix web layer (v42, v43 and v45 as code): the role and instance profile for the
-  web server, and the web server novatrix-web in the public subnet. User data installs
-  WordPress and mounts EFS on wp-content. The WordPress installer is run in the browser.
-  Needs the network and data stacks. Stack name: novatrix-webb.
+  Novatrix web layer: the role and instance profile for the web servers.
+  v47: the single server novatrix-web is removed. The web servers now come from the
+  Auto Scaling group novatrix-web-asg, built from the launch template novatrix-web-lt,
+  which uses the instance profile below. Stack name: novatrix-webb.
 
 Parameters:
   Prefix:
@@ -11,23 +11,12 @@ Parameters:
     Default: novatrix
     AllowedPattern: "[a-z][a-z0-9-]*"
     Description: Same prefix as the network and data stacks
-  KeyName:
-    Type: AWS::EC2::KeyPair::KeyName
-    Description: Existing key pair for SSH
   DataBucket:
     Type: String
     Description: The bucket from v43 that the server may read, e.g. novatrix-data-<name>-01
   BackupBucket:
     Type: String
     Description: The backup bucket from v45, e.g. novatrix-backup-<name>-01
-  InstanceType:
-    Type: String
-    Default: t3.micro
-    AllowedValues: [t3.micro, t3.small]
-  LatestAmiId:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
-    Description: Latest Amazon Linux 2023, looked up when the stack is deployed
 
 Resources:
   # Same role as in v43 and v45, read from the v43 bucket and write backups
@@ -59,50 +48,10 @@ Resources:
       InstanceProfileName: !Sub ${Prefix}-ec2-s3-read
       Roles: [!Ref WebRole]
 
-  # The web server in the public subnet, with the web group and the role above
-  WebServer:
-    Type: AWS::EC2::Instance
-    Properties:
-      ImageId: !Ref LatestAmiId
-      InstanceType: !Ref InstanceType
-      KeyName: !Ref KeyName
-      SubnetId: !ImportValue {"Fn::Sub": "${Prefix}-public-subnet-id"}
-      SecurityGroupIds:
-        - !ImportValue {"Fn::Sub": "${Prefix}-web-sg-id"}
-      IamInstanceProfile: !Ref WebInstanceProfile
-      Tags:
-        - Key: Name
-          Value: !Sub ${Prefix}-web
-      UserData:
-        Fn::Base64: !Sub
-          - |
-            #!/bin/bash
-            # Runs once at first boot. Log: /var/log/cloud-init-output.log
-            set -euxo pipefail
-            dnf install -y httpd php php-mysqlnd php-gd php-mbstring php-xml mariadb105 amazon-efs-utils
-
-            # Mount EFS on wp-content, also after a reboot
-            mkdir -p /var/www/html/wp-content
-            echo "${EfsId}:/ /var/www/html/wp-content efs _netdev,noresvport,tls 0 0" >> /etc/fstab
-            for i in 1 2 3 4 5 6 7 8 9 10; do mount -a && mountpoint -q /var/www/html/wp-content && break; sleep 15; done
-            mountpoint -q /var/www/html/wp-content
-
-            # WordPress. -n keeps files that already are on EFS (a second server in v47)
-            cd /tmp
-            curl -sSLo latest.tar.gz https://wordpress.org/latest.tar.gz
-            tar -xzf latest.tar.gz
-            cp -rn /tmp/wordpress/. /var/www/html/
-
-            chown -R apache:apache /var/www/html
-            systemctl enable --now php-fpm httpd
-          - EfsId: !ImportValue {"Fn::Sub": "${Prefix}-efs-id"}
-
+# v47: WebServer, its user data and its outputs are removed. The Auto Scaling group
+# starts the web servers instead, and they reach the site through the load balancer.
 Outputs:
-  PublicIp:
-    Value: !GetAtt WebServer.PublicIp
-  WebUrl:
-    Description: Open this and run the WordPress installer (Database Host is DbEndpoint from the data stack)
-    Value: !Sub "http://${WebServer.PublicIp}"
-  InstanceId:
-    Value: !Ref WebServer
-    Export: {Name: !Sub "${Prefix}-web-instance-id"}
+  InstanceProfileName:
+    Description: Used by the launch template novatrix-web-lt
+    Value: !Ref WebInstanceProfile
+    Export: {Name: !Sub "${Prefix}-web-instance-profile"}
