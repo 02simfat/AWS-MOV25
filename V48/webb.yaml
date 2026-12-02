@@ -4,6 +4,7 @@ Description: >
   v47: the single server novatrix-web is removed. The web servers now come from the
   Auto Scaling group novatrix-web-asg, built from the launch template novatrix-web-lt,
   which uses the instance profile below. Stack name: novatrix-webb.
+  v48: the role also gets the CloudWatch agent policy (metrics and logs).
 
 Parameters:
   Prefix:
@@ -30,6 +31,10 @@ Resources:
           - Effect: Allow
             Principal: {Service: ec2.amazonaws.com}
             Action: sts:AssumeRole
+      # v48: lets the CloudWatch agent send metrics and logs, and read its
+      # config from Parameter Store (only parameters named AmazonCloudWatch-*)
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
       Policies:
         - PolicyName: !Sub ${Prefix}-s3-read
           PolicyDocument:
