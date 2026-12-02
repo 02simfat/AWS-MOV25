@@ -1,0 +1,57 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Novatrix web layer: the role and instance profile for the web servers.
+  v47: the single server novatrix-web is removed. The web servers now come from the
+  Auto Scaling group novatrix-web-asg, built from the launch template novatrix-web-lt,
+  which uses the instance profile below. Stack name: novatrix-webb.
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: novatrix
+    AllowedPattern: "[a-z][a-z0-9-]*"
+    Description: Same prefix as the network and data stacks
+  DataBucket:
+    Type: String
+    Description: The bucket from v43 that the server may read, e.g. novatrix-data-<name>-01
+  BackupBucket:
+    Type: String
+    Description: The backup bucket from v45, e.g. novatrix-backup-<name>-01
+
+Resources:
+  # Same role as in v43 and v45, read from the v43 bucket and write backups
+  WebRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${Prefix}-ec2-s3-read
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: !Sub ${Prefix}-s3-read
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: s3:ListBucket, Resource: !Sub "arn:aws:s3:::${DataBucket}"}
+              - {Effect: Allow, Action: s3:GetObject, Resource: !Sub "arn:aws:s3:::${DataBucket}/*"}
+        - PolicyName: !Sub ${Prefix}-s3-backup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: s3:PutObject, Resource: !Sub "arn:aws:s3:::${BackupBucket}/backup/*"}
+  WebInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Sub ${Prefix}-ec2-s3-read
+      Roles: [!Ref WebRole]
+
+# v47: WebServer, its user data and its outputs are removed. The Auto Scaling group
+# starts the web servers instead, and they reach the site through the load balancer.
+Outputs:
+  InstanceProfileName:
+    Description: Used by the launch template novatrix-web-lt
+    Value: !Ref WebInstanceProfile
+    Export: {Name: !Sub "${Prefix}-web-instance-profile"}
