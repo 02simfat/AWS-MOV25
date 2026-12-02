@@ -16,7 +16,7 @@ Varje veckomapp har en egen README som dokumenterar veckans arbete, med syfte, s
 - [x] [V44](V44/) - Nätverk och säkerhet
 - [x] [V45](V45/) - Storage och databas
 - [x] [V46](V46/) - IaC med CloudFormation: hela miljön som kod i tre stackar
-- [ ] [V47](V47/) - Skalbarhet och tillgänglighet
+- [x] [V47](V47/) - Skalbarhet och tillgänglighet: ALB och Auto Scaling i två zoner
 - [ ] [V48](V48/) - Monitorering och cloud native
 - [ ] [V49](V49/) - Examination
 
